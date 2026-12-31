@@ -31,7 +31,9 @@ jobs:
       - name: Verify .geode package
         shell: bash
         run: |
-          GEODE_FILE="${{ steps.build.outputs.build-output }}/tipp7.versus.geode"
+          GEODE_FILE=$(find . -name "tipp7.versus.geode" | head -n 1)
+          echo "Found package: $GEODE_FILE"
+          test -n "$GEODE_FILE"
           test -f "$GEODE_FILE"
           unzip -t "$GEODE_FILE"
 
@@ -39,6 +41,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tipp7.versus-ios-2.2091
-          path: ${{ steps.build.outputs.build-output }}/tipp7.versus.geode
+          path: "**/tipp7.versus.geode"
           if-no-files-found: error
           retention-days: 7
