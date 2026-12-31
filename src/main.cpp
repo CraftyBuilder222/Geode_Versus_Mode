@@ -1,5 +1,5 @@
 // 모드 진입점. 모드 로드 시 에디션 정보를 로그로 남기고 업데이트 부팅 확인을 하며,
-// CreatorLayer 의 기본 Versus 버튼을 이 모드의 화면으로 연결한다.
+// CreatorLayer 에 독립된 Versus 버튼을 추가해 이 모드의 화면으로 연결한다.
 #include <Geode/Geode.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 #include <Geode/modify/CreatorLayer.hpp>
@@ -16,49 +16,54 @@ $on_mod(Loaded) {
 }
 
 // 메인 메뉴가 뜨면 업데이트 부팅 확인을 한 번 더 한다(모드 로드 시점에 놓친 경우 대비).
-class $modify(VersusUpdateBootReceipt, MenuLayer){bool init(){if (!MenuLayer::init()) return false;
-versus::update::confirmUpdateBoot();
-return true;
-}
-}
-;
-
-// CreatorLayer 의 내장 Versus 버튼을 활성화하고, 눌렀을 때 이 모드의 진입 흐름이 열리게 한다.
-class $modify(VersusCreatorLayer, CreatorLayer){bool init(){if (!CreatorLayer::init()) return false;
-
-// 기본 버튼을 ID 로 찾는다. 없으면 경고만 남기고 그대로 둔다.
-auto* menu = this->getChildByID("creator-buttons-menu");
-auto* button = menu ? typeinfo_cast<CCMenuItemSpriteExtra*>(menu->getChildByID("versus-button")) : nullptr;
-if (!button) {
-    log::warn("Unable to find the built-in Versus button");
-    return true;
-}
-
-// 활성 상태 스프라이트로 교체하되 기존 스프라이트의 크기를 유지한다.
-auto* activeSprite = CCSprite::createWithSpriteFrameName("GJ_versusBtn_001.png");
-if (activeSprite) {
-    if (auto* oldSprite = button->getChildByType<CCSprite*>(0)) {
-        activeSprite->setScale(oldSprite->getScale());
+class $modify(VersusUpdateBootReceipt, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        versus::update::confirmUpdateBoot();
+        return true;
     }
-    button->setSprite(activeSprite);
-}
-button->setEnabled(true);
-button->setTarget(this, menu_selector(VersusCreatorLayer::onOpenVersus));
+};
 
-// 버튼 위에 "Versus Mode!" 라벨을 붙인다.
-auto* title = CCLabelBMFont::create("Versus Mode!", "goldFont.fnt");
-title->setScale(.38f);
-title->limitLabelWidth(button->getContentSize().width + 38.f, .38f, .25f);
-title->setPosition({button->getPositionX(), button->getPositionY() + button->getContentSize().height / 2.f + 10.f});
-title->setID("versus-mode-label"_spr);
-menu->addChild(title, 10);
+// GDTree 와의 충돌을 피하기 위해 기본 versus-button 을 건드리지 않고 별도 메뉴에 버튼을 생성한다.
+class $modify(VersusCreatorLayer, CreatorLayer) {
+    static void onModify(auto& self) {
+        (void)self.setHookPriority("CreatorLayer::init", 10000);
+    }
 
-return true;
-}
+    bool init() {
+        if (!CreatorLayer::init()) return false;
 
-// 버튼 클릭 시 업데이트 확인부터 진행한다.
-void onOpenVersus(CCObject*) {
-    versus::update::showUpdateCheck();
-}
-}
-;
+        auto* activeSprite = CCSprite::createWithSpriteFrameName("GJ_versusBtn_001.png");
+        if (!activeSprite) {
+            log::warn("Unable to find GJ_versusBtn_001.png");
+            return true;
+        }
+        activeSprite->setScale(0.75f);
+
+        auto* button = CCMenuItemSpriteExtra::create(
+            activeSprite,
+            this,
+            menu_selector(VersusCreatorLayer::onOpenVersus)
+        );
+        button->setID("versus-standalone-btn"_spr);
+
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+        auto* customMenu = CCMenu::create();
+        customMenu->setID("versus-standalone-menu"_spr);
+        customMenu->setPosition({0.f, 0.f});
+        customMenu->setZOrder(105);
+
+        // Правый верхний угол экрана (подальше от меню GDTree)
+        button->setPosition({winSize.width - 42.f, winSize.height - 42.f});
+
+        customMenu->addChild(button);
+        this->addChild(customMenu);
+
+        return true;
+    }
+
+    // 버튼 클릭 시 업데이트 확인부터 진행한다.
+    void onOpenVersus(CCObject*) {
+        versus::update::showUpdateCheck();
+    }
+};
