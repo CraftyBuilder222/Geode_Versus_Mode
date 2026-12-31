@@ -1,68 +1,46 @@
-// 모드 진입점. 모드 로드 시 에디션 정보를 로그로 남기고 업데이트 부팅 확인을 하며,
-// CreatorLayer 상단 줄에 독립된 Versus 버튼을 배치한다.
-#include <Geode/Geode.hpp>
-#include <Geode/binding/CCMenuItemSpriteExtra.hpp>
-#include <Geode/modify/CreatorLayer.hpp>
-#include <Geode/modify/MenuLayer.hpp>
-#include "Edition.hpp"
-#include "update/UpdateManager.hpp"
+name: Build iOS (Geode 6.2.0)
 
-using namespace geode::prelude;
+on:
+  push:
+  workflow_dispatch:
 
-// 모드가 로드되면 에디션 표시를 기록하고, 자체 업데이트 후 첫 부팅임을 확인 처리한다.
-$on_mod(Loaded) {
-    log::info("{}", versus::editionMarker());
-    versus::update::confirmUpdateBoot();
-}
+jobs:
+  build-ios:
+    name: iOS 2.2091 (Geode 6.2.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
 
-// 메인 메뉴가 뜨면 업데이트 부팅 확인을 한 번 더 한다(모드 로드 시점에 놓친 경우 대비).
-class $modify(VersusUpdateBootReceipt, MenuLayer) {
-    bool init() {
-        if (!MenuLayer::init()) return false;
-        versus::update::confirmUpdateBoot();
-        return true;
-    }
-};
+      - name: Check resources
+        shell: bash
+        run: |
+          for folder in sounds art auras; do
+            count=$(find resources/$folder -type f | wc -l)
+            echo "resources/$folder: $count"
+            if [ "$count" -eq 0 ]; then echo "resources/$folder is empty"; exit 1; fi
+          done
 
-// GDTree 와의 충돌을 피하기 위해 상단 줄에 독립된 버튼으로 배치한다.
-class $modify(VersusCreatorLayer, CreatorLayer) {
-    static void onModify(auto& self) {
-        (void)self.setHookPriority("CreatorLayer::init", 10000);
-    }
+      - name: Build Geode Mod for iOS
+        id: build
+        uses: geode-sdk/build-geode-mod-docker@v1
+        with:
+          target: ios
+          sdk: "6.2.0"
+          configure-args: -DSKIP_BUILDING_CODEGEN=OFF -DVERSUS_REQUIRE_ECLIPSE_API=OFF
 
-    bool init() {
-        if (!CreatorLayer::init()) return false;
+      - name: Verify .geode package
+        shell: bash
+        run: |
+          GEODE_FILE=$(find . -name "tipp7.versus.geode" | head -n 1)
+          echo "Found package: $GEODE_FILE"
+          test -n "$GEODE_FILE"
+          test -f "$GEODE_FILE"
+          unzip -t "$GEODE_FILE"
 
-        auto* activeSprite = CCSprite::createWithSpriteFrameName("GJ_versusBtn_001.png");
-        if (!activeSprite) {
-            log::warn("Unable to find GJ_versusBtn_001.png");
-            return true;
-        }
-        activeSprite->setScale(0.85f);
-
-        auto* button = CCMenuItemSpriteExtra::create(
-            activeSprite,
-            this,
-            menu_selector(VersusCreatorLayer::onOpenVersus)
-        );
-        button->setID("versus-standalone-btn"_spr);
-
-        auto winSize = CCDirector::sharedDirector()->getWinSize();
-        auto* customMenu = CCMenu::create();
-        customMenu->setID("versus-top-menu"_spr);
-        customMenu->setPosition({0.f, 0.f});
-        customMenu->setZOrder(105);
-
-        button->setPosition({75.f, winSize.height - 28.f});
-
-        customMenu->addChild(button);
-        this->addChild(customMenu);
-
-        return true;
-    }
-
-    // 버튼 클릭 시 업데이트 확인부터 진행한다.
-    void onOpenVersus(CCObject*) {
-        versus::update::showUpdateCheck();
-    }
-};
+      - name: Upload .geode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tipp7.versus-ios-2.2091
+          path: "**/tipp7.versus.geode"
+          if-no-files-found: error
+          retention-days: 7
